@@ -39,6 +39,22 @@ func NewRestoreCommand(app app.Srm) *Command {
 
 			for _, content := range fileToRestore {
 				rawContent := content.Name()
+				if strings.HasSuffix(rawContent, dirArchiveSuffix) {
+					if parentDir, dirName, ok := splitDirArchive(rawContent); ok {
+						if dirName == strings.TrimRight(file_name, "/\\") && isExistsPath(parentDir) {
+							archivePath := filepath.Join(srmPathHome, rawContent)
+							if err := extractDirArchive(archivePath, parentDir); err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v", err)
+								os.Exit(-1)
+							}
+							if err := srmfile.SrmCleanup(archivePath); err != nil {
+								fmt.Fprintf(os.Stderr, "Error: %v", err)
+								os.Exit(-1)
+							}
+						}
+					}
+					continue
+				}
 				srmFileName := splitFileName(rawContent)
 				srmPath := splitPath(rawContent)
 
