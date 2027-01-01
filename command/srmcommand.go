@@ -76,11 +76,12 @@ func srmFunc(cmd *Command, args []string, app app.Srm) {
 			}
 			if !info.IsDir() {
 				srmRemoveFile(app.SrmHomeDir, srmFile, isSafe)
+			} else {
+				if err := srmRemoveDirectory(app.SrmHomeDir, srmFile, isSafe); err != nil {
+					fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+					os.Exit(-1)
+				}
 			}
-			// else {
-			// TODO: refeactor remove dir step
-			// srmRemoveDirectory(app.SrmHomeDir, srmFile, isSafe)
-			// }
 		}
 	}
 
@@ -129,44 +130,43 @@ func srmRemoveFile(srmHomeDir string, srmParamFileName string, hasSafe bool) {
 	}
 }
 
-// func srmRemoveDirectory(srmHomeDir string, srmParamFileName string, hasSafe bool) {
-// 	srmSourcePath, _ := filepath.Abs(srmParamFileName)
-// 	source := "{" + strings.Replace(srmSourcePath, "/", "-", -1) + "}"
-// 	srmDestinationPath := srmHomeDir + "/" + source
+func srmRemoveDirectory(srmHomeDir string, srmParamDirName string, hasSafe bool) error {
+	cleanParam := filepath.Clean(srmParamDirName)
+	if cleanParam == "." || cleanParam == ".." {
+		return fmt.Errorf("refusing to remove directory %q", srmParamDirName)
+	}
+	absDir, err := filepath.Abs(cleanParam)
+	if err != nil {
+		return err
+	}
+	absDir = filepath.Clean(absDir)
+	parentDir := filepath.Dir(absDir)
+	if parentDir == absDir {
+		return fmt.Errorf("refusing to remove root directory %q", absDir)
+	}
+	dirName := filepath.Base(absDir)
 
-// 	if hasSafe {
-// 		// 1st Copy file to safety folder
-// 		if err := srmDoCopyDirectory(srmSourcePath, srmDestinationPath); err != nil {
-// 			fmt.Fprint(os.Stderr, "Error: saving folder")
-// 			os.Exit(-1)
-// 		}
+	if hasSafe {
+		if err := os.MkdirAll(srmHomeDir, 0o755); err != nil {
+			return fmt.Errorf("unable to create safe storage %q: %w", srmHomeDir, err)
+		}
+		archivePath := filepath.Join(srmHomeDir, formatDirArchiveName(parentDir, dirName))
+		if err := archiveDirectory(absDir, archivePath); err != nil {
+			return fmt.Errorf("unable to save directory [arc]: %w", err)
+		}
+	}
 
-// 		// 2nd Compress file on target
-// 		srmCompress(srmDestinationPath)
-// 	}
+	if err := srmfile.SrmRemoveDirectory(absDir); err != nil {
+		return fmt.Errorf("unable to remove directory [rmv]: %w", err)
+	}
 
-// 	// 3rd Remove source file
-// 	if err := srmfile.SrmRemoveDirectory(srmSourcePath); err != nil {
-// 		fmt.Fprint(os.Stderr, "srm: unable to save file. [rmv]")
-// 		fmt.Println(err.Error())
-// 		os.Exit(-1)
-// 	}
-
-// 	if hasSafe {
-// 		// 4th Remove target uncompressed file
-// 		if err := srmfile.SrmRemoveDirectory(srmDestinationPath); err != nil {
-// 			fmt.Fprint(os.Stderr, "srm: unable to save file. [rmv]")
-// 			fmt.Println(err.Error())
-// 			os.Exit(-1)
-// 		}
-// 	}
-
-// 	if hasSafe {
-// 		fmt.Fprint(os.Stdout, "srm: ", srmParamFileName, " was safety deleted.\n")
-// 	} else {
-// 		fmt.Fprint(os.Stdout, "srm: ", srmParamFileName, " was deleted.\n")
-// 	}
-// }
+	if hasSafe {
+		fmt.Fprint(os.Stdout, "srm: ", srmParamDirName, " was safety deleted.\n")
+	} else {
+		fmt.Fprint(os.Stdout, "srm: ", srmParamDirName, " was deleted.\n")
+	}
+	return nil
+}
 
 func srmDoCopyFile(srcFileName string, tgtPath string) error {
 	if err := os.Rename(srcFileName, tgtPath); err != nil {
